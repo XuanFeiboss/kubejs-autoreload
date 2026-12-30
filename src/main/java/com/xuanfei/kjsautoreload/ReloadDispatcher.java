@@ -1,6 +1,7 @@
 package com.xuanfei.kjsautoreload;
 
 import dev.latvian.mods.kubejs.KubeJS;
+import dev.latvian.mods.kubejs.core.ReloadableServerResourcesKJS;
 import dev.latvian.mods.kubejs.net.KubeJSNet;
 import dev.latvian.mods.kubejs.net.ReloadStartupScriptsPayload;
 import dev.latvian.mods.kubejs.script.ScriptType;
@@ -17,8 +18,10 @@ import java.util.stream.Collectors;
 /**
  * Hops detected file changes onto the correct game thread and performs the actual KubeJS reload:
  * <ul>
- *   <li>STARTUP - {@code KubeJS.getStartupScriptManager().reload()} (same as /kubejs reload startup-scripts)</li>
- *   <li>SERVER  - vanilla {@code /reload} (or /kubejs reload server-scripts when full_server_reload is false)</li>
+ *   <li>STARTUP - {@code KubeJS.getStartupScriptManager().reload()} (same as /kubejs reload startup-scripts),
+ *       followed by {@link RegistryReloader} which temporarily takes over NeoForge's registries so new ids really register</li>
+ *   <li>SERVER  - {@code ServerScriptManager.reload()} called directly on the server's KubeJS script manager
+ *       (same as /kubejs reload server-scripts, but without running any command and without the vanilla /reload)</li>
  *   <li>CLIENT  - {@code KubeJSClient.reloadClientScripts()} (same as /kubejs reload client-scripts)</li>
  * </ul>
  */
@@ -95,6 +98,22 @@ public final class ReloadDispatcher {
 
 		manager.reload();
 
+		boolean takeover;
+
+		try {
+			takeover = AutoReloadConfig.REGISTRY_TAKEOVER.get();
+		} catch (IllegalStateException ex) {
+			takeover = true;
+		}
+
+		if (takeover) {
+			try {
+				RegistryReloader.apply();
+			} catch (Throwable t) {
+				LOG.error("[KJS Auto Reload] Registry takeover failed", t);
+			}
+		}
+
 		// Mirror /kubejs reload startup-scripts: let connected clients refresh creative tabs etc.
 		var server = ServerLifecycleHooks.getCurrentServer();
 
@@ -115,8 +134,16 @@ public final class ReloadDispatcher {
 			return;
 		}
 
-		var command = AutoReloadConfig.FULL_SERVER_RELOAD.get() ? "reload" : "kubejs reload server-scripts";
-		server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), command);
+		var resources = server.getServerResources();
+
+		if (resources == null || resources.managers() == null) {
+			LOG.warn("[KJS Auto Reload] Server resources are not available yet, skipping SERVER script reload");
+			return;
+		}
+
+		// Call KubeJS's own script manager reload directly (what /kubejs reload server-scripts does) instead of
+		// running the vanilla /reload command. Recipes, tags and loot tables still need a manual /reload afterwards.
+		((ReloadableServerResourcesKJS) resources.managers()).kjs$getServerScriptManager().reload();
 	}
 
 	private static void announce(ScriptType type, long ms) {

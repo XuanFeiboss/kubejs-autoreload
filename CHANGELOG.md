@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.0 (2026-12-30)
+
+### 变更
+
+- `server_scripts` 变化时不再执行原版 `reload` 命令，改为直接调用 KubeJS 的 `ServerScriptManager.reload()`（`/kubejs reload server-scripts` 背后的方法），只重跑服务端脚本。
+- 移除配置项 `full_server_reload`；新增配置项 `registry_takeover`（默认 `true`）。
+
+### 新增
+
+- `RegistryReloader`：startup 脚本重载后「临时接管 NeoForge 注册表」——
+  - 备份并清空 KubeJS `RegistryObjectStorage`，对存在 `StartupEvents.registry(...)` 监听的内置注册表重新 post 事件，按新脚本重建 builder（含方块物品、方块实体类型等附属 builder）；
+  - 已存在 id 保留旧实例，并把旧实例写回新 builder 的 `object` 字段；脚本报错没重建出来的旧 builder 自动挂回；
+  - 对新 id 的对象：`GameData.unfreezeData()` 解冻全部内置注册表 → 构造对象并 `WritableRegistry.register(...)` → `GameData.freezeData()` 重新冻结（执行 NeoForge bake 回调并重拍 frozen 注册表快照）。
+- README 新增「startup 脚本热重载与临时接管注册表」说明、1.1.0 实机验证记录。
+
 ## 1.0.0 (2026-12-30)
 
 首个版本。

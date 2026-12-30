@@ -30,10 +30,11 @@ public final class AutoReloadConfig {
 			"Coalesces the burst of events produced by editors when saving a file.")
 		.defineInRange("debounce_ms", 400, 50, 30000);
 
-	public static final ModConfigSpec.BooleanValue FULL_SERVER_RELOAD = BUILDER
-		.comment("true: run the vanilla 'reload' command (reloads server scripts AND recipes, tags, loot tables, data packs).",
-			"false: only re-run server scripts, same as /kubejs reload server-scripts.")
-		.define("full_server_reload", true);
+	public static final ModConfigSpec.BooleanValue REGISTRY_TAKEOVER = BUILDER
+		.comment("After a startup script reload, temporarily unfreeze NeoForge's built-in registries (GameData.unfreezeData),",
+			"register the registry objects KubeJS built for new ids, then freeze them again (GameData.freezeData).",
+			"Objects whose id already exists keep the old instance; changing or removing an existing object still needs a restart.")
+		.define("registry_takeover", true);
 
 	public static final ModConfigSpec.BooleanValue WATCH_LOCAL_SCRIPTS = BUILDER
 		.comment("On a dedicated server also watch local/kubejs/local_startup_scripts and local/kubejs/local_server_scripts.")
@@ -49,7 +50,7 @@ public final class AutoReloadConfig {
 	}
 
 	public record Settings(boolean watchStartup, boolean watchServer, boolean watchClient, int debounceMs,
-						   boolean fullServerReload, boolean watchLocal, boolean announce) {
+						   boolean registryTakeover, boolean watchLocal, boolean announce) {
 	}
 
 	public static Settings settings() {
@@ -58,7 +59,7 @@ public final class AutoReloadConfig {
 			WATCH_SERVER.get(),
 			WATCH_CLIENT.get(),
 			DEBOUNCE_MS.get(),
-			FULL_SERVER_RELOAD.get(),
+			REGISTRY_TAKEOVER.get(),
 			WATCH_LOCAL_SCRIPTS.get(),
 			ANNOUNCE_IN_CHAT.get()
 		);
