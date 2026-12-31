@@ -28,7 +28,10 @@ import java.util.Map;
  * <ol>
  *   <li>Clears KubeJS's {@link RegistryObjectStorage} (it rejects duplicate ids), then posts
  *       {@code StartupEvents.REGISTRY} again for every registry that has listeners, so the reloaded scripts rebuild their builders.</li>
- *   <li>Builders whose id already exists in the live registry keep the old instance (NeoForge registries cannot be replaced at runtime).</li>
+ *   <li>Builders whose id already exists: when {@code replace_existing_objects} is enabled (default) the rebuilt object is
+ *       constructed too and {@link RegistrySwapper} swaps it in under the same id by rewriting the registry's internals
+ *       (new intrusive holder becomes the registry holder, old instance stays mapped for code that still holds it);
+ *       when disabled, the old instance is kept and only bound to the new builder.</li>
  *   <li>For builders with a new id: {@link GameData#unfreezeData()} (unfreezes every built-in registry), registers the new objects
  *       ({@code Item}/{@code Block}/... constructors create their intrusive holders themselves, which only works while unfrozen),
  *       then {@link GameData#freezeData()} (re-freezes, runs NeoForge bake callbacks such as block state caches and takes a fresh
@@ -46,11 +49,12 @@ public final class RegistryReloader {
 
 	/**
 	 * @param registered        objects with new ids that were registered into the live registries
-	 * @param existing          builders whose id already exists in the live registry (old instance kept)
-	 * @param failed            builders that could not be registered
-	 * @param registriesTouched whether the registries were unfrozen/frozen (only happens when there is something new to register)
+	 * @param replaced          existing ids whose live value was swapped for the rebuilt object
+	 * @param existing          existing ids whose old instance was kept (replace disabled or swap failed)
+	 * @param failed            builders that could not be built / registered
+	 * @param registriesTouched whether the registries were unfrozen/frozen
 	 */
-	public record Result(int registered, int existing, int failed, boolean registriesTouched) {
+	public record Result(int registered, int replaced, int existing, int failed, boolean registriesTouched) {
 	}
 
 	private record Pending(Registry<?> registry, BuilderBase<?> builder) {
@@ -86,7 +90,7 @@ public final class RegistryReloader {
 		} catch (Throwable t) {
 			LOG.error(P + "Re-running StartupEvents.registry failed, restoring the previous KubeJS registry object storage", t);
 			restoreBackup(backup, oldBuilders);
-			return new Result(0, 0, 0, false);
+			return new Result(0, 0, 0, 0, false);
 		}
 
 		// 2b. Keep the storage in sync with the live registries: if a previous builder was not rebuilt (for example
@@ -114,17 +118,15 @@ public final class RegistryReloader {
 			LOG.warn(P + "Kept {} previous builder(s) in KubeJS storage whose scripts did not rebuild them (objects still live in the registry)", kept);
 		}
 
+		boolean replaceExisting = replaceExistingEnabled();
+
 		// 3. Compare the rebuilt builders against the live registries.
-		var pending = new ArrayList<Pending>();
 		int existing = 0;
+		int toCreate = 0;
 
 		for (Registry<?> registry : BuiltInRegistries.REGISTRY) {
 			var key = (ResourceKey) registry.key();
 			RegistryObjectStorage<?> storage = RegistryObjectStorage.of(key);
-
-			if (storage.objects.isEmpty()) {
-				continue;
-			}
 
 			for (BuilderBase<?> builder : storage.objects.values()) {
 				if (builder.dummyBuilder) {
@@ -133,30 +135,96 @@ public final class RegistryReloader {
 
 				if (registry.containsKey(builder.id)) {
 					existing++;
-					bindExisting(builder, registry.get(builder.id));
 				} else {
-					pending.add(new Pending(registry, builder));
+					toCreate++;
 				}
 			}
 		}
 
-		if (pending.isEmpty()) {
+		if (toCreate == 0 && (!replaceExisting || existing == 0)) {
+			// Nothing to write: only link builders to the live objects so builder.get() keeps working.
+			for (Registry<?> registry : BuiltInRegistries.REGISTRY) {
+				var key = (ResourceKey) registry.key();
+				RegistryObjectStorage<?> storage = RegistryObjectStorage.of(key);
+
+				for (BuilderBase<?> builder : storage.objects.values()) {
+					if (!builder.dummyBuilder && registry.containsKey(builder.id)) {
+						bindExisting(builder, registry.get(builder.id));
+					}
+				}
+			}
+
 			LOG.info(P + "Registry takeover: re-ran registry events, {} builder(s) re-evaluated, no new ids to register", existing);
-			return new Result(0, existing, 0, false);
+			return new Result(0, 0, existing, 0, false);
 		}
 
-		// 4. Temporarily take over NeoForge's built-in registries: unfreeze -> register new objects -> freeze again.
+		// 4. Temporarily take over NeoForge's built-in registries: unfreeze -> build & swap/register -> freeze again.
 		int registered = 0;
+		int replaced = 0;
+		int keptExisting = 0;
 		int failed = 0;
 
 		try {
 			GameData.unfreezeData();
 
-			for (var p : pending) {
-				if (registerOne(p.registry, p.builder)) {
-					registered++;
-				} else {
-					failed++;
+			// Registries are processed in BuiltInRegistries order (BLOCK before ITEM), so a replaced block is already
+			// in place when its BlockItemBuilder calls blockBuilder.get() to build the new block item.
+			for (Registry<?> registry : BuiltInRegistries.REGISTRY) {
+				var key = (ResourceKey) registry.key();
+				RegistryObjectStorage<?> storage = RegistryObjectStorage.of(key);
+
+				if (storage.objects.isEmpty()) {
+					continue;
+				}
+
+				for (BuilderBase<?> builder : storage.objects.values()) {
+					if (builder.dummyBuilder) {
+						continue;
+					}
+
+					boolean exists = registry.containsKey(builder.id);
+
+					if (exists) {
+						Object old = registry.get(builder.id);
+
+						if (!replaceExisting) {
+							bindExisting(builder, old);
+							keptExisting++;
+							continue;
+						}
+
+						Object fresh;
+
+						try {
+							fresh = builder.createTransformedObject();
+						} catch (Throwable t) {
+							LOG.error(P + "Failed to rebuild existing {} '{}', keeping the old instance",
+								registry.key().location(), builder.id, t);
+							bindExisting(builder, old);
+							failed++;
+							continue;
+						}
+
+						if (fresh != null && fresh != old) {
+							ResourceKey rkey = ResourceKey.create(registry.key(), builder.id);
+
+							if (RegistrySwapper.replace(registry, rkey, fresh)) {
+								replaced++;
+								LOG.info(P + "Replaced existing {} '{}' (id {})", registry.key().location(), builder.id,
+									((Registry) registry).getId(fresh));
+								continue;
+							}
+						}
+
+						bindExisting(builder, old);
+						keptExisting++;
+					} else {
+						if (registerOne(registry, builder)) {
+							registered++;
+						} else {
+							failed++;
+						}
+					}
 				}
 			}
 		} catch (Throwable t) {
@@ -172,8 +240,17 @@ public final class RegistryReloader {
 			}
 		}
 
-		LOG.info(P + "Registry takeover: registered {} new object(s), {} already existed (old instances kept), {} failed", registered, existing, failed);
-		return new Result(registered, existing, failed, true);
+		LOG.info(P + "Registry takeover: registered {} new object(s), replaced {} existing object(s), {} kept, {} failed",
+			registered, replaced, keptExisting, failed);
+		return new Result(registered, replaced, keptExisting, failed, true);
+	}
+
+	private static boolean replaceExistingEnabled() {
+		try {
+			return AutoReloadConfig.REPLACE_EXISTING.get();
+		} catch (Throwable t) {
+			return true;
+		}
 	}
 
 	@SuppressWarnings({"rawtypes", "unchecked"})

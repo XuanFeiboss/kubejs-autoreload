@@ -11,4 +11,7 @@ console.info('[autoreload demo] startup 脚本已加载: ' + new Date().toISOStr
 //   event.create('autoreload_demo_item').displayName('AutoReload Demo Item')
 // })
 //
-// 说明：已存在 id 的属性修改 / 删除仍需重启游戏才会生效（NeoForge 注册表对象不可热替换）。
+// v1.3.0：已存在 id 的对象也会被热替换——把上面 event.create('autoreload_demo_item') 改成已存在的 id
+// （比如再加个 .maxStackSize(16)）并保存，日志会出现 "Replaced existing minecraft:item ..."，
+// 之后 Item.of('kubejs:autoreload_demo_item') 拿到的就是按新脚本构造的对象。
+// 说明：删除已有 id 仍需重启游戏才会生效（对象留在注册表里）。

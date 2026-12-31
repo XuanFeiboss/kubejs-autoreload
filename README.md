@@ -1,11 +1,11 @@
 # KubeJS Auto Reload（`kjsautoreload`）
 
-适用于 **Minecraft 1.21.1 / NeoForge** 的 KubeJS 附属模组：监听 `kubejs/` 目录下的脚本文件变化，**自动重载对应的 KubeJS 脚本（startup / server / client 全部支持）**，不用再手动敲 `/reload`、`/kubejs reload ...` 或重启游戏。v1.2.0 起还支持**在游戏运行期间加载 / 禁用 NeoForge mod jar**（见「运行期 mod 加载 / 禁用」一节）。
+适用于 **Minecraft 1.21.1 / NeoForge** 的 KubeJS 附属模组：监听 `kubejs/` 目录下的脚本文件变化，**自动重载对应的 KubeJS 脚本（startup / server / client 全部支持）**，不用再手动敲 `/reload`、`/kubejs reload ...` 或重启游戏。v1.2.0 起支持**在游戏运行期间加载 / 禁用 NeoForge mod jar**（见「运行期 mod 加载 / 禁用」一节）；v1.3.0 起 startup 重载时**已存在 id 的注册表对象也会被新构造的对象热替换**（见「已存在 id 热替换」一节）。
 
 - 模组 ID：`kjsautoreload`
-- 版本：`1.2.0`
+- 版本：`1.3.0`
 - 环境：Minecraft 1.21.1，NeoForge 21.1.199+，KubeJS 2101.7.2+（含 Rhino）
-- 产物：`build/libs/kjsautoreload-1.21.1-1.2.0.jar`
+- 产物：`build/libs/kjsautoreload-1.21.1-1.3.0.jar`
 
 ---
 
@@ -35,6 +35,7 @@
 - 每次重载都会在日志里输出被触发的文件、耗时；可选在聊天栏向在线玩家提示（`announce_in_chat`）。
 - 若系统不提供 `WatchService`，会自动降级为每 500 ms 的快照轮询，保证所有平台可用。
 - **v1.2.0**：运行期 mod 加载器——把简单 NeoForge mod jar 放进 `kjsautoreload_mods/`（或 `/kjsautoreload mods load <jar>`）即可在服务器运行时加载并使用；`/kjsautoreload mods unload <modid>` 或删除 jar 即禁用它（详见「运行期 mod 加载 / 禁用」一节）。
+- **v1.3.0**：**已存在 id 热替换**——startup 脚本改动已存在物品/方块/方块物品的属性（如 `maxStackSize`、`displayName`、掉落表、组件等）后保存，新构造的对象会直接替换注册表里的旧对象（`replace_existing_objects=true` 默认开启）；运行期 mod 重复注册已存在 id 时同样改为替换为新对象，而不是丢弃新对象。
 
 ---
 
@@ -42,7 +43,7 @@
 
 1. 安装 NeoForge 21.1.199+（Minecraft 1.21.1）。
 2. 安装 KubeJS `2101.7.2+` 及其依赖 Rhino。
-3. 把 `build/libs/kjsautoreload-1.21.1-1.2.0.jar` 放入 `mods/` 目录。
+3. 把 `build/libs/kjsautoreload-1.21.1-1.3.0.jar` 放入 `mods/` 目录。
 
 `examples/kubejs/` 下有三个脚本类型的演示脚本，把 `examples/kubejs` 里的内容复制到游戏目录的 `kubejs/` 即可体验：游戏运行时修改并保存任意一个演示脚本，观察日志（或聊天栏）即可看到自动重载。
 
@@ -60,6 +61,7 @@
 | `watch_client_scripts` | `true` | 监听 `kubejs/client_scripts`（仅客户端） |
 | `debounce_ms` | `400` | 防抖静默时间（毫秒），范围 50 ~ 30000 |
 | `registry_takeover` | `true` | startup 脚本重载后临时解冻 NeoForge 内置注册表（`GameData.unfreezeData()`），把新 id 的 KubeJS 注册表对象注册进去，再重新冻结（`GameData.freezeData()`） |
+| `replace_existing_objects` | `true` | 重建出的 KubeJS 注册表对象 id 已存在时，用新对象**热替换**注册表里的旧值（startup 重载与运行期 mod 重复 id 都适用）；设为 `false` 回到 v1.2.0 行为（保留旧实例、丢弃新对象） |
 | `watch_local_scripts` | `true` | 专用服务器同时监听 `local/kubejs/local_startup_scripts` 与 `local/kubejs/local_server_scripts` |
 | `announce_in_chat` | `false` | 每次自动重载后向在线玩家发送一条聊天提示 |
 | `runtime_mods_enabled` | `true` | 运行期 mod 加载器总开关（关闭后 `/kjsautoreload mods ...` 命令与 `kjsautoreload_mods/` 目录监视都停用） |
@@ -80,15 +82,13 @@
 [Server thread/INFO] [KubeJS Server/]: Loaded 1/1 KubeJS server scripts in 0.016 s with 0 errors and 0 warnings
 [Server thread/INFO] [KubeJS Auto Reload/]: [KJS Auto Reload] SERVER scripts reloaded in 18 ms
 
-# 修改 startup_scripts/main.js（新增了一个物品 autoreload_test_item_2 和一个方块 autoreload_test_block）后
+# 修改 startup_scripts/main.js（新增了一个物品，并改了已存在物品 swap_item 的 maxStackSize）后
 [Server thread/INFO] [KubeJS Auto Reload/]: [KJS Auto Reload] Change detected in STARTUP scripts (main.js), reloading...
 [Server thread/INFO] [KubeJS Startup/]: Loaded 1/1 KubeJS startup scripts in 0.018 s with 0 errors and 0 warnings
-[Server thread/INFO] [KubeJS Auto Reload/]: [KJS Auto Reload] Registered new minecraft:item 'kubejs:autoreload_test_item_2' (id 1334)
-[Server thread/INFO] [KubeJS Auto Reload/]: [KJS Auto Reload] Registry takeover: registered 1 new object(s), 1 already existed (old instances kept), 0 failed
+[Server thread/INFO] [KubeJS Auto Reload/]: [KJS Auto Reload] Registered new minecraft:item 'kubejs:autoreload_test_item_2' (id 1335)
+[Server thread/INFO] [KubeJS Auto Reload/]: [KJS Auto Reload] Replaced existing minecraft:item 'kubejs:swap_item' (id 1334)
+[Server thread/INFO] [KubeJS Auto Reload/]: [KJS Auto Reload] Registry takeover: registered 1 new object(s), replaced 1 existing object(s), 0 kept, 0 failed
 [Server thread/INFO] [KubeJS Auto Reload/]: [KJS Auto Reload] STARTUP scripts reloaded in 51 ms
-
-# 修改 startup_scripts/main.js 但只改了已存在物品的属性（没有新 id）
-[Server thread/INFO] [KubeJS Auto Reload/]: [KJS Auto Reload] Registry takeover: re-ran registry events, 4 builder(s) re-evaluated, no new ids to register
 ```
 
 ---
@@ -101,8 +101,8 @@ startup 脚本重载分两步：
 2. **临时接管 NeoForge 注册表**（`registry_takeover=true` 时，由 `RegistryReloader` 完成）：
    1. 把 KubeJS 的 `RegistryObjectStorage`（builder 仓库）清空备份——`RegistryKubeEvent` 不允许重复 id，只有清空后才能让新脚本的 `StartupEvents.registry(...)` 回调重新跑；
    2. 对所有存在 `StartupEvents.registry(...)` 监听的内置注册表重新 post 该事件，脚本按当前内容重建 builder（方块自带的物品、方块实体类型等附属 builder 走 KubeJS 的 `afterPosted` → `createAdditionalObjects`，一并重建）；
-   3. 对照运行中的注册表：**已存在的 id** 保留旧实例，并把旧实例写回新 builder 的 `object` 字段（这样 `blockBuilder.get()` 之类的引用仍然可用）；脚本没重建出来的旧 builder 也会挂回去（脚本写错报错时仓库不会丢东西）；
-   4. 只要存在**新 id**：调用 NeoForge 自己的 `GameData.unfreezeData()` **解冻全部内置注册表** → `builder.createTransformedObject()` 构造对象（`Item` / `Block` / `Fluid` / `EntityType` / `BlockEntityType` 构造器会自己向未冻结的注册表创建 intrusive holder，所以必须在解冻之后创建）→ `WritableRegistry.register(key, value, RegistrationInfo.BUILT_IN)` 写入注册表 → `GameData.freezeData()` **重新冻结**（执行 NeoForge bake 回调：新方块的状态缓存 / 战利品表初始化、方块状态 ID 表重建、属性校验等，并重新拍一份 frozen 注册表快照，退出世界/切存档时不会被 NeoForge 回滚掉）。
+   3. 对照运行中的注册表：**已存在的 id** —— `replace_existing_objects=true`（默认）时重新调用 `builder.createTransformedObject()` 构造新对象，再用 `RegistrySwapper.replace(...)` 把新对象换进注册表（详见下面「已存在 id 热替换」一节）；`replace_existing_objects=false` 时保留旧实例，并把旧实例写回新 builder 的 `object` 字段；脚本没重建出来的旧 builder 也会挂回去（脚本写错报错时仓库不会丢东西）；
+   4. 只要存在**新 id 或需要替换的已存在 id**：调用 NeoForge 自己的 `GameData.unfreezeData()` **解冻全部内置注册表** → 构造对象（`Item` / `Block` / `Fluid` / `EntityType` / `BlockEntityType` 构造器会自己向未冻结的注册表创建 intrusive holder，所以必须在解冻之后创建）→ 新 id 走 `WritableRegistry.register(key, value, RegistrationInfo.BUILT_IN)`，已存在 id 走 `RegistrySwapper.replace(...)` → `GameData.freezeData()` **重新冻结**（执行 NeoForge bake 回调：新方块的状态缓存 / 战利品表初始化、方块状态 ID 表重建、属性校验等，并重新拍一份 frozen 注册表快照，退出世界/切存档时不会被 NeoForge 回滚掉）。注册表按 `BuiltInRegistries.REGISTRY` 顺序处理（`BLOCK` 在 `ITEM` 之前），所以替换方块后，它的方块物品再构造时会绑定到新方块实例。
 
 热重载后的实际生效情况（均为专用服务器实测结论）：
 
@@ -111,7 +111,8 @@ startup 脚本重载分两步：
 | 新增 id 的物品（`event.create('new_item')`） | **生效**，直接写入运行中的 `minecraft:item` 注册表（实测 id 1334），`Item.of('kubejs:new_item')` 立刻可解析 |
 | 新增 id 的方块（带 `.item(...)`） | **生效**，方块（id 1060）与方块物品（id 1335）一起注册，`GameData.freezeData()` 的方块 bake 回调正常执行 |
 | 先注册了无物品方块，之后给这个已存在方块补 `.item(...)` | **生效**，只为新 id 的方块物品注册 |
-| 修改已存在 id 的属性（如 `maxStackSize` / `displayName`） | **不热替换**，保留旧实例，重启后生效 |
+| 修改已存在 id 的属性（如 `maxStackSize` / `displayName` / 掉落表 / 组件） | **生效（热替换）**：v1.3.0 起默认用新构造的对象替换注册表里的旧实例，再次 `Item.of(id)` 拿到的就是新对象；旧实例 / 旧 `ItemStack` 仍可正常使用与序列化（见下节） |
+| 修改已存在**方块**及其方块物品 | **生效（热替换）**：方块与它的 `BlockItem` 一起换成新对象，`BlockItem.getBlock()` 指向新方块，新方块状态缓存 / 战利品表由 freeze bake 回调初始化 |
 | 删除脚本里的已有 id | 对象仍留在注册表里，重启后才消失 |
 | startup 脚本里的普通代码（`console.info`、全局变量、事件监听） | **生效**（脚本被重新执行） |
 | `StartupEvents.init` / `StartupEvents.postInit` | 不会再次触发（启动阶段只触发一次） |
@@ -120,8 +121,38 @@ startup 脚本重载分两步：
 补充说明：
 
 - 已经连在线上的玩家不会被推送新的注册表快照（NeoForge 只在玩家加入的配置阶段同步）；**新加入的玩家**会通过 NeoForge 的 `SyncRegistries` 拿到包含新对象的最新快照。单人/集成服务器是同一个 JVM、共享 `BuiltInRegistries`，不存在这个问题。客户端分支未配备图形环境实测。
-- 旧实例被保留期间，新 builder 的 `object` 已指向旧实例，所以 KubeJS 侧的 `builder.get()`、方块物品构造等不会拿到 `null`。
+- 不论是热替换还是保留旧实例，新 builder 的 `object` 都指向注册表里的当前实例（新对象或旧实例），所以 KubeJS 侧的 `builder.get()`、方块物品构造等不会拿到 `null`。
 - 如果新脚本有语法/运行错误导致一个 builder 都没重建，本模组会检测到并保留上一次的 builder 仓库（日志会有 `Kept N previous builder(s)` 警告），不会让注册表仓库变空。
+- **删除**已有 id 仍不支持：对象继续留在注册表里，重启后才消失（可以改为把它的属性改成无害值再保存，走热替换）。
+
+---
+
+## 已存在 id 热替换（v1.3.0 新增）
+
+NeoForge 注册表只允许追加新 id，重复 id 会抛 `Adding duplicate key`，且 `Holder.Reference.bindValue` 禁止侵入式 holder 换值；`freeze()` 还会检查未注册的 intrusive holder 是否清空。所以不能直接 `register` 同 id 的新对象，这里通过 `RegistrySwapper` 重写 `MappedRegistry` 内部字段来「绕过」这一限制（需要注册表处于 unfrozen 状态，外层仍是 `GameData.unfreezeData()` / `freezeData()`）：
+
+1. 在解冻后调用 `builder.createTransformedObject()` 构造新对象。`Item` / `Block` 等构造器会在 `unregisteredIntrusiveHolders` 里为新对象创建一个侵入式 `Holder.Reference`（新对象自己的 `builtInRegistryHolder` 字段就指向它）。
+2. 把这个新 holder 从 `unregisteredIntrusiveHolders` 里取出，反射给它绑定 `key`，然后把它替换进注册表的 `byKey` / `byLocation` / `byId[id]`（id 不变）；`byValue` / `toId` 同时保留「旧对象 → 同一个 id」的映射，所以还拿着旧实例的代码（旧 `ItemStack`、旧区块方块状态、已解析的配方/战利品表对象等）查询 `getKey(旧对象)` / `getId(旧对象)` 仍然得到同一个 id。
+3. 如果新对象本身不创建侵入式 holder（普通注册表值），则退化为复用旧 holder、反射直接写 `Holder.Reference.value` 字段。
+4. 手动触发该注册表的 NeoForge `AddCallback`（方块加入 `addedBlocks` 让 bake 时初始化状态缓存和战利品表，`BlockItem` 更新 `BLOCK_TO_ITEM_MAP`），再重绑注册表标签：把每个标签的内容列表里指向旧 holder 的条目换成 `byKey` 里的新 holder 并调用 `bindTags(...)`（旧 holder 自己保留原有标签集合）。`freezeData()` 时 `BlockCallbacks.onBake` 会把新方块状态追加进 `Block.BLOCK_STATE_REGISTRY`。
+5. 运行期 mod 重复注册已存在 id 时，`RuntimeModLoader` 的「重复 id 容错注册表视图」也改为调用 `RegistrySwapper.replace(...)` 把旧值换成新构造的对象（`replace_existing_objects=false` 时仍按 v1.2.0 行为丢弃新对象、保留旧实例）。
+
+热替换后的行为边界（专用服务器实测）：
+
+| 场景 | 表现 |
+| --- | --- |
+| `BuiltInRegistries.ITEM.get(id)` / `Item.of(id)` | 拿到**新对象**，新属性立即生效（实测 `maxStackSize` 64 → 16 → ... 逐次重载按脚本变化） |
+| 旧 `ItemStack`（替换前创建的） | 仍指向旧物品实例；`save()` 序列化出的 `id` 不变（`{count:2,id:"kubejs:swap_item"}`），不会 NPE；再 `ItemStack.parseOptional` 回来得到新对象 |
+| 旧实例查注册表 | `getKey(旧对象)` / `getId(旧对象)` 仍返回原 id（`byValue` / `toId` 保留了旧对象的映射） |
+| 注册表标签 | 新 holder 通过 `bindTags` 继承标签（实测在数据包里把该物品加进 `minecraft:planks`，替换后新 holder 标签仍在）；旧 holder 保留自己的旧标签集合 |
+| 方块 / 方块物品 | `BlockItem.getBlock()` 指向新方块；新方块 `defaultBlockState()` 在 `Block.BLOCK_STATE_REGISTRY` 里有效并可 `/setblock` 放置；旧区块里的旧方块状态照常可读；替换后放置的新方块状态使用新追加的方块状态 id，实测 `/save-all` 保存后重启服务器该坐标仍是替换后的方块 |
+| 新加入的玩家 / 重启后 | 重启后按正常注册流程加载脚本，注册表干净；已保存的世界数据正常读回 |
+| 已在线玩家的客户端、已打开的容器/配方书缓存 | 不在处理范围：远端客户端需要重连才能拿到新注册表快照，KubeJS 创造模式标签页等由 KubeJS 自己的刷新机制处理 |
+| 同步到运行期数据包缓存 | 已解析进 `RecipeManager` / 战利品表缓存的对象在下次 `/reload` 前可能仍是旧实例引用的结果；需要让配方等完全用新实例时执行一次 `/reload` |
+| 区块里已放置的旧方块 | 旧 `BlockState` 实例保留原 id 继续存在（不会损坏），实体/掉落等依旧引用旧实例；新放置使用新方块 |
+| 同一会话内多次热替换 | 每次替换都会把新方块的方块状态追加进 `BLOCK_STATE_REGISTRY`（旧状态 id 保留），方块状态 id 数量会随替换次数增长（只影响当前会话内存，重新进世界/重启后恢复）；替换次数多时注意内存 |
+
+> 该机制改写了 MC / NeoForge 的注册表内部字段（`MappedRegistry` 的 `byId / byLocation / byKey / byValue / toId / tags / unregisteredIntrusiveHolders`、`BaseMappedRegistry.addCallbacks`、`Holder.Reference.value / key`），面向 1.21.1 / NeoForge 21.1 实现；如果以后升级 MC 版本字段改名，`RegistrySwapper` 会记录警告并回退为「保留旧实例」。不想要这个行为可设 `replace_existing_objects = false`。
 
 ---
 
@@ -171,7 +202,7 @@ startup 脚本重载分两步：
 - 关闭它的类加载器与 jar 文件系统，释放 jar 文件句柄；
 - **注册表里的对象与 id 不会移除**（NeoForge 没有运行期移除 id 的机制），继续可用到重启；日志会写明残留数量。
 
-再次加载同一个 jar（或另一个用同样 id 的 jar）时，`RegisterEvent` 会拿到一个「重复 id 容错」的注册表视图：id 已存在就**保留旧实例**、丢掉新建的对象（同时清掉新对象在未冻结注册表里留下的 intrusive holder，避免 `freeze()` 报 `Some intrusive holders were not registered`），并在结果里提示「N 个 id 已存在」。因此「禁用 → 再加载」不会冒一堆重复注册异常。
+再次加载同一个 jar（或另一个用同样 id 的 jar）时，`RegisterEvent` 会拿到一个「重复 id 容错」的注册表视图：id 已存在时，v1.3.0 起默认通过 `RegistrySwapper.replace(...)` 把旧值**替换成新构造的对象**（`replace_existing_objects=false` 或替换失败时退回 v1.2.0 行为：保留旧实例、丢掉新建对象并清掉它的 intrusive holder，避免 `freeze()` 报 `Some intrusive holders were not registered`），并在结果里提示替换 / 保留了多少个重复 id。因此「禁用 → 再加载」不会冒一堆重复注册异常，且 `runtimetest` 重新加载后 `RUBY_ITEM` 等静态注册对象也是新构造的对象。
 
 ### 支持 / 不支持
 
@@ -182,7 +213,7 @@ startup 脚本重载分两步：
 | `@EventBusSubscriber`、`@SubscribeEvent`、`NeoForge.EVENT_BUS.addListener(...)` | 支持 |
 | `FMLConstructModEvent` / `FMLCommonSetupEvent` / `FMLClientSetupEvent` / `RegisterPayloadHandlersEvent` / `ModifyDefaultComponentsEvent` | 重放 |
 | Mixin、AccessTransformer、jar-in-jar（JarJar）、Kotlin 等非 `javafml` 语言加载器 | **拒绝加载**（FML 在类加载期织入，运行期无法补） |
-| 已存在的 id 换成新对象 | 不支持（保留旧实例），需重启 |
+| 已存在的 id 换成新对象 | **支持（v1.3.0 起）**：重新加载时替换为新构造的对象（由 `replace_existing_objects` 控制，默认开；关闭则保留旧实例） |
 | 数据包（recipes / loot table / tags）与资源包（assets：模型、贴图、语言文件） | **不会自动注入**；专用服务器逻辑功能不受影响，客户端模型 / 贴图需把 jar 作为资源包挂载或重启 |
 | 注册表同步给已在线的玩家 | 不支持（NeoForge 只在加入配置阶段同步）；专用服务器上命令与逻辑可用 |
 | `ModList.get().getModFileById(id)` | 返回 `null`（其 map 的值类型是具体类 `ModFileInfo`，放不进存根；`isLoaded` / `getModContainerById` 正常） |
@@ -214,7 +245,8 @@ src/main/java/com/xuanfei/kjsautoreload/
 ├── AutoReloadConfig.java   # NeoForge COMMON 配置 (ModConfigSpec)
 ├── ScriptWatcher.java      # 守护线程：递归 WatchService 监听 + ENTRY_CREATE/MODIFY/DELETE/OVERFLOW + 防抖；不可用时降级快照轮询
 ├── ReloadDispatcher.java   # 线程投递 + 三类脚本的重载动作（startup/server/client）+ 日志/聊天提示
-├── RegistryReloader.java   # startup 重载后的注册表接管：重建 KubeJS builder 仓库、unfreeze → 注册新 id → freeze
+├── RegistryReloader.java   # startup 重载后的注册表接管：重建 KubeJS builder 仓库、unfreeze → 注册新 id / 热替换已存在 id → freeze
+├── RegistrySwapper.java    # v1.3.0 已存在 id 热替换：改写 MappedRegistry 内部表、接管新对象 intrusive holder、重跑 AddCallback、重绑标签
 ├── ClientHooks.java        # 仅客户端加载：Minecraft#execute、KubeJSClient.reloadClientScripts()、聊天提示
 └── runtimemod/             # v1.2.0 运行期 mod 加载器
     ├── RuntimeModLoader.java      # 加载 / 禁用主流程：构造、重放生命周期事件、事件总线监听追踪、注册表重放
@@ -233,8 +265,8 @@ src/main/java/com/xuanfei/kjsautoreload/
 - 客户端在 `FMLLoadCompleteEvent` 时 KubeJS 的 startup / client 脚本已经加载完毕，专用服务器在 `ServerStartedEvent` 时服务端脚本管理器（`ServerScriptManager`）已经存在，因此从这两个时机开始监听，不会把启动过程中的文件事件当成“用户修改”。
 - 客户端环境下 startup 脚本的重载在客户端主线程执行（与 KubeJS 自带的 `ScriptManager.fullReload` 走 `KubeJSClient.runInMainThread` 一致）；重载后会像 `/kubejs reload startup-scripts` 一样向所有玩家发送 `ReloadStartupScriptsPayload`，让客户端刷新创造模式标签页等。
 - 服务端脚本重载直接调用 KubeJS 的方法：`((ReloadableServerResourcesKJS) server.getServerResources().managers()).kjs$getServerScriptManager().reload()`，不经过命令系统，不执行原版 `/reload`。
-- startup 脚本重载后的注册表接管见上节；只用 NeoForge 公开的 `GameData.unfreezeData()/freezeData()` 与 `WritableRegistry.register(...)`，唯一一处反射是读取 `BuilderBase.object` 字段（把旧实例写回新 builder），失败会自动忽略。
-- 运行期 mod 加载器用到的反射点：`EventBus.listeners` 字段（对比前后键，注销 lambda 监听）、`RegisterEvent` 的包私有构造器、`ModList` 的私有字段（`mods / sortedContainers / sortedList / modFiles / indexedMods`）、`MappedRegistry.unregisteredIntrusiveHolders`（丢弃重复对象时清掉它的 intrusive holder）；`ModList.fileById`（值类型是具体类 `ModFileInfo`）刻意不写入。
+- startup 脚本重载后的注册表接管见上节；新 id 只用 NeoForge 公开的 `GameData.unfreezeData()/freezeData()` 与 `WritableRegistry.register(...)`；已存在 id 的热替换在 `RegistrySwapper` 里反射 `MappedRegistry` / `BaseMappedRegistry` / `Holder.Reference` 的字段（失败会记录警告并回退保留旧实例）；另外读取 `BuilderBase.object` 字段（把旧实例写回新 builder），失败会自动忽略。
+- 运行期 mod 加载器用到的反射点：`EventBus.listeners` 字段（对比前后键，注销 lambda 监听）、`RegisterEvent` 的包私有构造器、`ModList` 的私有字段（`mods / sortedContainers / sortedList / modFiles / indexedMods`）、`MappedRegistry.unregisteredIntrusiveHolders`（经 `RegistrySwapper` 清理 / 接管 intrusive holder）；`ModList.fileById`（值类型是具体类 `ModFileInfo`）刻意不写入。
 - 没有 Mixin，不修改 KubeJS / NeoForge 任何文件。
 
 ---
@@ -245,7 +277,7 @@ src/main/java/com/xuanfei/kjsautoreload/
 
 ```bash
 ./gradlew build
-# 产物: build/libs/kjsautoreload-1.21.1-1.2.0.jar
+# 产物: build/libs/kjsautoreload-1.21.1-1.3.0.jar
 ```
 
 - Java 21，Gradle 8.14.6（wrapper 已附带）。
@@ -268,6 +300,21 @@ cp <你的 kubejs 2101.7.2+ jar> <rhino jar> run/mods/
 ## 实机验证记录
 
 环境：Minecraft 1.21.1 + NeoForge 21.1.265 + KubeJS 2101.7.2-build.381 + Rhino 2101.2.7-build.81，专用服务器（`gradlew runServer`）。
+
+### 1.3.0（已存在 id 热替换）
+
+测试脚本：`startup_scripts/main.js` 注册 `kubejs:swap_item`（物品，`displayName` + `maxStackSize`）与 `kubejs:swap_block`（方块，自带方块物品），反复修改属性保存触发热重载；`server_scripts/main.js` 探测注册表内容、旧实例、旧 `ItemStack` 序列化与标签；另用数据包把 `kubejs:swap_item` 加进 `minecraft:planks` 标签。
+
+| 测试 | 结果 |
+| --- | --- |
+| 把 `swap_item` 的 `maxStackSize` 从 64 改为 16 / 改为 32 / 48 / 24，逐次保存 | 每次日志：`Replaced existing minecraft:block 'kubejs:swap_block' (id 1060)`、`Replaced existing minecraft:item 'kubejs:swap_block' (id 1333)`、`Replaced existing minecraft:item 'kubejs:swap_item' (id 1334)`、`Registry takeover: registered 0 new object(s), replaced 3 existing object(s), 0 kept, 0 failed`；`GameData.freezeData()` 无报错，无 ERROR |
+| 探测新对象 | `probe: item=kubejs:swap_item maxStack=48`（与脚本一致），`sameAsLive=true`；再改到 24 后 `maxStack=24`，`liveHolder !== prevHolder` |
+| 探测旧实例 | 替换前捕获的旧物品：`sameAsLive=false`、`oldMaxStack=32`、`oldKey=kubejs:swap_item`、`oldId=1334`、`liveId=1334`；旧方块 `getKey` 仍为 `kubejs:swap_block` |
+| 旧 `ItemStack` 序列化 | `oldStack.save(registryAccess)` → `{count:2,id:"kubejs:swap_item"}`（不 NPE）；`ItemStack.parseOptional` → `sameAsLive=true maxStack=48`（解析成新对象） |
+| 方块 / 方块物品 | `blockItem pointsToBlock=true`；新方块 `defaultBlockState()` 的 `BLOCK_STATE_REGISTRY` id 有效（26684 → 替换后 106739 追加）；RCON `setblock 0 100 0 kubejs:swap_block` 成功，`execute if block` 通过；`save-all` 后重启服务器，该坐标仍是 `kubejs:swap_block` |
+| 标签重绑 | 数据包里 `minecraft:planks` 包含 `kubejs:swap_item`，`/reload` 后 v4 holder 标签含 `minecraft:planks` 与 `kubejs:swap_tag`；startup v5 替换后新 holder 标签仍为 `[minecraft:planks, kubejs:swap_tag]`，旧 holder 也保留 `[minecraft:planks, kubejs:swap_tag]`，`liveHolder===prevHolder=false`；替换过程无 `Failed to re-bind tags` 报错 |
+| 运行期 mod 重复 id | `runtimetest.jar` 放入自动加载（2 new）→ 删除自动禁用 → 再次放入：`Registry 'minecraft:block' already has id 'runtimetest:ruby_block' - replaced the existing object with the newly built one`、`Registry 'minecraft:item' already has id 'runtimetest:ruby' - replaced ...`、`Runtime mod 'runtimetest': 2 duplicate id(s) now use the newly built object`，`RUNTIME_MOD_COMMON_SETUP rubyItem=true rubyBlock=true`，freeze 无报错 |
+| 全程日志 | 运行期 0 条与注册表 / 冻结相关的 ERROR（唯一 ERROR 来自测试脚本自身故意调用不存在的方法） |
 
 ### 1.2.0（运行期 mod 加载器）
 
@@ -327,6 +374,7 @@ kubejs-autoreload/
 │   ├── ScriptWatcher.java
 │   ├── ReloadDispatcher.java
 │   ├── RegistryReloader.java
+│   ├── RegistrySwapper.java        # v1.3.0 已存在 id 热替换
 │   ├── ClientHooks.java
 │   └── runtimemod/                 # v1.2.0 运行期 mod 加载器
 │       ├── RuntimeModLoader.java
@@ -362,7 +410,7 @@ kubejs-autoreload/
 ## 已知限制
 
 - `server_scripts` 变化时只重跑服务端脚本（不再执行 `/reload`）：**配方、标签、战利品表等数据包内容的改动需要手动执行一次 `/reload` 才会刷新**（与 KubeJS 自己的 `/kubejs reload server-scripts` 行为一致）。
-- 注册表已存在的 id 不能热替换（NeoForge 注册表对象不可替换）：修改已有物品/方块的属性、或删除已有对象，仍需重启游戏才会生效；只有**新增 id** 的对象可以立即注册。
+- 已存在 id 的注册表对象自 v1.3.0 起支持热替换（`replace_existing_objects=true`），但删除已有 id 仍不支持（对象留在注册表里直到重启）；旧实例 / 旧 `ItemStack` / 旧方块状态作为「遗留实例」继续存在，已经解析进配方 / 战利品表缓存的对象需执行一次 `/reload` 才完全换成新实例；同一会话反复替换同一个方块会不断追加新的方块状态 id；远端已在线客户端需要重连才能同步新注册表快照；客户端图形环境未实测。
 - 已经在线上的远端玩家客户端不会立即收到新注册表快照，需要重连；新加入的玩家会拿到最新快照。
 - 专用服务器不监听 `client_scripts`；客户端在多人联机连接远程服务器时没有运行的本地服务端，修改 `server_scripts` 不会触发任何动作（文件在下次进存档时自然加载）。
 - 配置文件修改后需重启游戏生效（监听启动时读取一次）。

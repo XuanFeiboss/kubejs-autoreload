@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.3.0 (2026-12-31)
+
+### 新增
+
+- **已存在 id 热替换**（`RegistrySwapper`）：startup 脚本重载后，如果重建出的 KubeJS 注册表对象（物品、方块、方块物品、流体等）的 id 已经存在，默认不再保留旧实例，而是把新构造的对象换进运行中的注册表。
+  - 原理：外层仍用 `GameData.unfreezeData()` / `freezeData()`；新对象构造时创建的 intrusive holder 被取出、绑定 key 后替换进 `MappedRegistry` 的 `byKey / byLocation / byId`（id 不变）；`byValue` / `toId` 额外保留「旧对象 → 同一 id」的映射，旧 `ItemStack` / 旧方块状态仍可查 key / id；新对象没有 intrusive holder 时退化为复用旧 holder 并写 `value` 字段；
+  - 手动触发注册表的 NeoForge `AddCallback`（方块状态缓存 / 战利品表 bake、`BlockItem` 的 `BLOCK_TO_ITEM_MAP`），并重绑注册表标签（`bindTags`），新 holder 继承标签；
+  - 运行期 mod 加载器（v1.2.0）遇到重复 id 时也改为替换为新对象（`RuntimeModLoader.duplicateTolerantView` 调用 `RegistrySwapper.replace`）；
+  - 新增配置项 `replace_existing_objects`（默认 `true`；设为 `false` 回到 1.2.0 行为：startup 重载保留旧实例、运行期 mod 重复 id 丢弃新对象）。
+- README 新增「已存在 id 热替换」一节（原理、行为边界表、反射点说明）与 1.3.0 实机验证记录（新/旧实例探测、旧 `ItemStack` 序列化与解析、方块放置与重启读档、标签重绑、运行期 mod 重复 id 替换）。
+
+### 变更
+
+- `RegistryReloader.apply()`：返回值 `Result` 增加 `replaced` 计数（`registered, replaced, existing, failed, registriesTouched`）；存在需要替换的已存在 id 时也会执行 unfreeze / freeze；按 `BuiltInRegistries` 顺序处理，方块先于其方块物品替换；
+- 日志新增 `Replaced existing <registry> '<id>' (id N)` 与 `Registry takeover: registered N new object(s), replaced N existing object(s), N kept, N failed`；
+- 运行期 mod 重复 id 日志：`Registry '<registry>' already has id '<id>' - replaced the existing object with the newly built one`。
+
+### 已知边界
+
+- 删除已有 id 仍不支持（对象留在注册表直到重启）；
+- 旧实例 / 旧 `ItemStack` / 旧方块状态作为遗留实例继续存在；已解析进配方 / 战利品表缓存的对象需执行一次 `/reload` 才完全换成新实例；
+- 同一会话内反复替换方块会不断向 `Block.BLOCK_STATE_REGISTRY` 追加新方块状态 id（旧 id 保留）；
+- 远端已在线客户端需重连才能拿到新注册表快照；客户端图形环境未实测。
+
 ## 1.2.0 (2026-12-31)
 
 ### 新增

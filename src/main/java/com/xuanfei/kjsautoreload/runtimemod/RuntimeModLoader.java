@@ -1,8 +1,8 @@
 package com.xuanfei.kjsautoreload.runtimemod;
 
 import com.xuanfei.kjsautoreload.KjsAutoReload;
+import com.xuanfei.kjsautoreload.RegistrySwapper;
 import net.minecraft.core.Registry;
-import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.RegistrationInfo;
 import net.minecraft.core.WritableRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -449,6 +449,7 @@ public final class RuntimeModLoader {
 		Constructor<RegisterEvent> ctor = RegisterEvent.class.getDeclaredConstructor(ResourceKey.class, Registry.class);
 		ctor.setAccessible(true);
 		int[] duplicates = new int[1];
+		int[] replaced = new int[1];
 
 		GameData.unfreezeData();
 
@@ -456,9 +457,10 @@ public final class RuntimeModLoader {
 			for (Registry<?> registry : BuiltInRegistries.REGISTRY) {
 				@SuppressWarnings("rawtypes")
 				ResourceKey key = registry.key();
-				// The event gets a thin view of the registry that turns "duplicate id" into "keep the existing instance",
+				// The event gets a thin view of the registry that turns "duplicate id" into "replace the existing value
+				// with the newly built object" (or "keep the existing instance" when replace_existing_objects is off),
 				// so a mod can be loaded again after being disabled without failing on ids that are still registered.
-				Registry<?> view = registry instanceof WritableRegistry<?> ? duplicateTolerantView(registry, duplicates) : registry;
+				Registry<?> view = registry instanceof WritableRegistry<?> ? duplicateTolerantView(registry, duplicates, replaced) : registry;
 				RegisterEvent event = ctor.newInstance(key, view);
 				postQuietly(mod, event, false);
 			}
@@ -476,6 +478,11 @@ public final class RuntimeModLoader {
 			}
 		}
 
+		if (replaced[0] > 0) {
+			LOG.info(TAG + "Runtime mod '{}': {} duplicate id(s) now use the newly built object (old instance kept as legacy mapping)",
+				mod.modId(), replaced[0]);
+		}
+
 		if (duplicates[0] > 0) {
 			String note = duplicates[0] + " 个 id 已存在（旧实例保留，新对象丢弃）";
 			mod.problems.add(note);
@@ -485,18 +492,26 @@ public final class RuntimeModLoader {
 
 	/**
 	 * Dynamic proxy for a registry passed to {@code RegisterEvent}: when a mod tries to register an id that
-	 * already exists (e.g. it was loaded before and only disabled, then loaded again) the newly built object is
-	 * dropped (its intrusive holder removed so {@code freeze()} stays happy) and the old instance is kept.
+	 * already exists (e.g. it was loaded before and only disabled, then loaded again) the newly built object
+	 * replaces the live value through {@link RegistrySwapper#replace} (set {@code replace_existing_objects=false}
+	 * to go back to dropping the new object and keeping the old instance).
 	 */
 	@SuppressWarnings({"unchecked", "rawtypes"})
-	private static Registry<?> duplicateTolerantView(Registry<?> registry, int[] duplicates) {
+	private static Registry<?> duplicateTolerantView(Registry<?> registry, int[] duplicates, int[] replaced) {
 		InvocationHandler handler = (proxy, method, args) -> {
 			if (method.getName().equals("register") && args != null && args.length == 3 && args[0] instanceof ResourceKey) {
 				ResourceKey key = (ResourceKey) args[0];
 				Object value = args[1];
 
 				if (registry.containsKey(key)) {
-					dropIntrusiveHolder(registry, value);
+					if (replaceExistingEnabled() && RegistrySwapper.replace(registry, key, value)) {
+						replaced[0]++;
+						LOG.info(TAG + "Registry '{}' already has id '{}' - replaced the existing object with the newly built one",
+							registry.key().location(), key.location());
+						return ((Registry<Object>) registry).getHolder(key).orElse(null);
+					}
+
+					RegistrySwapper.dropIntrusiveHolder(registry, value);
 					duplicates[0]++;
 					LOG.warn(TAG + "Registry '{}' already has id '{}' - keeping the existing instance, dropping the new object",
 						registry.key().location(), key.location());
@@ -517,30 +532,11 @@ public final class RuntimeModLoader {
 			new Class<?>[]{WritableRegistry.class}, handler);
 	}
 
-	private static Field INTRUSIVE_HOLDERS_FIELD = findIntrusiveHoldersField();
-
-	private static Field findIntrusiveHoldersField() {
+	private static boolean replaceExistingEnabled() {
 		try {
-			Field f = MappedRegistry.class.getDeclaredField("unregisteredIntrusiveHolders");
-			f.setAccessible(true);
-			return f;
+			return com.xuanfei.kjsautoreload.AutoReloadConfig.REPLACE_EXISTING.get();
 		} catch (Throwable t) {
-			LOG.warn(TAG + "Could not access MappedRegistry.unregisteredIntrusiveHolders", t);
-			return null;
-		}
-	}
-
-	/** Removes the intrusive holder that the constructor of a dropped (duplicate) object created. */
-	private static void dropIntrusiveHolder(Registry<?> registry, Object value) {
-		if (INTRUSIVE_HOLDERS_FIELD == null || value == null) {
-			return;
-		}
-
-		try {
-			if (INTRUSIVE_HOLDERS_FIELD.get(registry) instanceof Map<?, ?> map) {
-				map.remove(value);
-			}
-		} catch (Throwable ignored) {
+			return true;
 		}
 	}
 
