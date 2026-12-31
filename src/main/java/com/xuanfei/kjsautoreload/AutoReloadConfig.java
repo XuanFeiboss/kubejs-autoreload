@@ -44,13 +44,25 @@ public final class AutoReloadConfig {
 		.comment("Send a short chat message to online players after every automatic reload.")
 		.define("announce_in_chat", false);
 
+	public static final ModConfigSpec.BooleanValue RUNTIME_MODS_ENABLED = BUILDER
+		.comment("Master switch for the runtime mod loader (loading / disabling NeoForge mod jars while the game is running).",
+			"Only simple mods are supported: no Mixin, no AccessTransformer, no jar-in-jar, javafml only.",
+			"Commands: /kjsautoreload mods list|load <jar>|unload <modid>|status")
+		.define("runtime_mods_enabled", true);
+
+	public static final ModConfigSpec.BooleanValue RUNTIME_MODS_DIR_WATCH = BUILDER
+		.comment("Watch the kjsautoreload_mods/ directory next to the mods/ folder while the server is running:",
+			"a jar copied into it is loaded automatically, deleting the jar disables that mod.")
+		.define("runtime_mods_dir_watch", true);
+
 	public static final ModConfigSpec SPEC = BUILDER.build();
 
 	private AutoReloadConfig() {
 	}
 
 	public record Settings(boolean watchStartup, boolean watchServer, boolean watchClient, int debounceMs,
-						   boolean registryTakeover, boolean watchLocal, boolean announce) {
+						   boolean registryTakeover, boolean watchLocal, boolean announce,
+						   boolean runtimeMods, boolean watchRuntimeModDir) {
 	}
 
 	public static Settings settings() {
@@ -61,7 +73,9 @@ public final class AutoReloadConfig {
 			DEBOUNCE_MS.get(),
 			REGISTRY_TAKEOVER.get(),
 			WATCH_LOCAL_SCRIPTS.get(),
-			ANNOUNCE_IN_CHAT.get()
+			ANNOUNCE_IN_CHAT.get(),
+			RUNTIME_MODS_ENABLED.get(),
+			RUNTIME_MODS_DIR_WATCH.get()
 		);
 	}
 }

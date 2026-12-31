@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.0 (2026-12-31)
+
+### 新增
+
+- **运行期 mod 加载器**（`com.xuanfei.kjsautoreload.runtimemod`）：在游戏运行期间加载 / 禁用 NeoForge mod jar。
+  - 投放目录 `kjsautoreload_mods/`（与 `mods/` 同级）：放入 jar 自动加载，删除 jar 自动禁用，替换 jar 先禁用旧版再加载新版；
+  - 命令：`/kjsautoreload mods list | load <jar> | unload <modid> | status`；
+  - 加载流程：解析 `neoforge.mods.toml`（含依赖检查）→ 独立 `URLClassLoader` + mod 事件总线 + `RuntimeModContainer` → 实例化 `@Mod` 类（`IEventBus` / `ModContainer` / `Dist` 注入）→ 注册 `@EventBusSubscriber` → 重放 `FMLConstructModEvent`、`RegisterEvent`（`GameData.unfreezeData()` / `freezeData()`，新 id 立即可用）、`RegisterPayloadHandlersEvent`、`ModifyDefaultComponentsEvent`、`FMLCommonSetupEvent`（客户端另重放 `FMLClientSetupEvent`）→ 反射写入 `ModList`；
+  - 禁用：注销该 mod 在 GAME 总线 / mod 总线上新增的全部监听（含 lambda，通过对比 `EventBus.listeners` 前后差异）并从 `ModList` 移除；注册表对象与 id 保留到重启；
+  - 重复 id 容错：已存在的 id 保留旧实例并丢弃新对象（顺带清掉它残留的 intrusive holder，避免 `freeze()` 失败），允许「禁用 → 再加载」；
+  - 拒绝加载：Mixin 配置、AccessTransformer、jar-in-jar、自定义语言加载器、非 `javafml`、缺 `@Mod` 主类、缺少必需前置、不兼容前置、非法 modId。
+- 配置项 `runtime_mods_enabled`、`runtime_mods_dir_watch`（默认均为 `true`）。
+- `examples/runtime-mod-example/`：可运行期加载的示例 mod（`runtimetest`）及 `build.sh`；`build.gradle` 新增 `printCompileCp` 辅助任务供示例编译使用。
+- README 新增「运行期 mod 加载 / 禁用」一节（用法、生命周期重放清单、支持 / 不支持对照表）与 1.2.0 实机验证记录。
+
 ## 1.1.0 (2026-12-30)
 
 ### 变更

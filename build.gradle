@@ -75,6 +75,13 @@ tasks.named('processResources', ProcessResources).configure {
     }
 }
 
+// Helper for examples/runtime-mod-example/build.sh: prints the compile classpath (NeoForge + Minecraft + libraries).
+tasks.register('printCompileCp') {
+    doLast {
+        println("COMPILE_CP=" + sourceSets.main.compileClasspath.asPath)
+    }
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.release.set(21)

@@ -1,11 +1,11 @@
 # KubeJS Auto Reload（`kjsautoreload`）
 
-适用于 **Minecraft 1.21.1 / NeoForge** 的 KubeJS 附属模组：监听 `kubejs/` 目录下的脚本文件变化，**自动重载对应的 KubeJS 脚本（startup / server / client 全部支持）**，不用再手动敲 `/reload`、`/kubejs reload ...` 或重启游戏。
+适用于 **Minecraft 1.21.1 / NeoForge** 的 KubeJS 附属模组：监听 `kubejs/` 目录下的脚本文件变化，**自动重载对应的 KubeJS 脚本（startup / server / client 全部支持）**，不用再手动敲 `/reload`、`/kubejs reload ...` 或重启游戏。v1.2.0 起还支持**在游戏运行期间加载 / 禁用 NeoForge mod jar**（见「运行期 mod 加载 / 禁用」一节）。
 
 - 模组 ID：`kjsautoreload`
-- 版本：`1.1.0`
+- 版本：`1.2.0`
 - 环境：Minecraft 1.21.1，NeoForge 21.1.199+，KubeJS 2101.7.2+（含 Rhino）
-- 产物：`build/libs/kjsautoreload-1.21.1-1.1.0.jar`
+- 产物：`build/libs/kjsautoreload-1.21.1-1.2.0.jar`
 
 ---
 
@@ -34,6 +34,7 @@
   - 服务端脚本 / 专用服务器的 startup 脚本 → 服务端线程（`MinecraftServer#execute`）。
 - 每次重载都会在日志里输出被触发的文件、耗时；可选在聊天栏向在线玩家提示（`announce_in_chat`）。
 - 若系统不提供 `WatchService`，会自动降级为每 500 ms 的快照轮询，保证所有平台可用。
+- **v1.2.0**：运行期 mod 加载器——把简单 NeoForge mod jar 放进 `kjsautoreload_mods/`（或 `/kjsautoreload mods load <jar>`）即可在服务器运行时加载并使用；`/kjsautoreload mods unload <modid>` 或删除 jar 即禁用它（详见「运行期 mod 加载 / 禁用」一节）。
 
 ---
 
@@ -41,7 +42,7 @@
 
 1. 安装 NeoForge 21.1.199+（Minecraft 1.21.1）。
 2. 安装 KubeJS `2101.7.2+` 及其依赖 Rhino。
-3. 把 `build/libs/kjsautoreload-1.21.1-1.1.0.jar` 放入 `mods/` 目录。
+3. 把 `build/libs/kjsautoreload-1.21.1-1.2.0.jar` 放入 `mods/` 目录。
 
 `examples/kubejs/` 下有三个脚本类型的演示脚本，把 `examples/kubejs` 里的内容复制到游戏目录的 `kubejs/` 即可体验：游戏运行时修改并保存任意一个演示脚本，观察日志（或聊天栏）即可看到自动重载。
 
@@ -61,6 +62,8 @@
 | `registry_takeover` | `true` | startup 脚本重载后临时解冻 NeoForge 内置注册表（`GameData.unfreezeData()`），把新 id 的 KubeJS 注册表对象注册进去，再重新冻结（`GameData.freezeData()`） |
 | `watch_local_scripts` | `true` | 专用服务器同时监听 `local/kubejs/local_startup_scripts` 与 `local/kubejs/local_server_scripts` |
 | `announce_in_chat` | `false` | 每次自动重载后向在线玩家发送一条聊天提示 |
+| `runtime_mods_enabled` | `true` | 运行期 mod 加载器总开关（关闭后 `/kjsautoreload mods ...` 命令与 `kjsautoreload_mods/` 目录监视都停用） |
+| `runtime_mods_dir_watch` | `true` | 服务器运行时监视 `kjsautoreload_mods/`：放入 jar 自动加载、删除 jar 自动禁用 |
 
 ---
 
@@ -122,6 +125,79 @@ startup 脚本重载分两步：
 
 ---
 
+## 运行期 mod 加载 / 禁用（v1.2.0 新增）
+
+除了重载 KubeJS 脚本，本模组还可以**在游戏运行期间加载一个 NeoForge mod jar**，并可以**禁用**已加载的运行期 mod。
+
+> **先说明边界**：NeoForge 的 mod 类由 ModLauncher 在启动时装进不可变的 `ModuleLayer`，Mixin / AccessTransformer 在类加载期织入，FML 也没有卸载 mod 的 API。所以这里做的是**有边界的运行期 mod 加载器**：只支持无 Mixin / 无 AT / 无 jar-in-jar 的 `javafml` 简单 mod；「卸载」的真实含义是**禁用**（注销它的全部监听并从 `ModList` 移除），它注册过的注册表对象 / id 会保留到重启。
+
+### 两种使用方式
+
+**1. 投放目录 `kjsautoreload_mods/`**（与 `mods/` 同级，服务器启动时自动创建并监视）
+
+- 把 mod jar 复制进去 → 约 1 秒内自动加载（复制中的文件会等大小稳定后再加载）；
+- 删除 jar → 自动禁用对应的运行期 mod；
+- 覆盖替换 jar（文件大小 / 修改时间变化）→ 先禁用旧版本，再加载新版本。
+
+**2. 命令**（需要 OP / 权限等级 2）
+
+| 命令 | 作用 |
+| --- | --- |
+| `/kjsautoreload mods list` | 列出已加载的运行期 mod（版本、jar、注册的新对象数、耗时） |
+| `/kjsautoreload mods load <jar>` | 加载指定 jar（相对游戏目录，或绝对路径） |
+| `/kjsautoreload mods unload <modid>` | 禁用运行期 mod |
+| `/kjsautoreload mods status` | 显示目录、目录监视状态、已加载数量 |
+
+### 加载时做了什么（按顺序）
+
+1. 读取 jar 里的 `META-INF/neoforge.mods.toml`（modId / 版本 / 显示名 / 依赖）；检查 jar 里是否有 Mixin 配置（`*.mixins.json` 或 `[[mixins]]`）、`META-INF/accesstransformer.cfg` / `[[accessTransformers]]`、`META-INF/jarjar/`、`META-INF/services/...IModLanguageLoader`，有任意一项就**拒绝加载**并说明原因；`modLoader` 不是 `javafml` 也拒绝。
+2. 依赖检查：必需前置（`type = "required"`）必须已在 `ModList` 或已加载的运行期 mod 中；`incompatible` 的前置已存在则拒绝。**版本号范围不做严格校验。**
+3. 为这个 jar 建一个独立的 `URLClassLoader`（父加载器是游戏类加载器）、一个独立的 mod 事件总线（`BusBuilder.builder().markerType(IModBusEvent.class).allowPerPhasePost().build()`）、一个 `RuntimeModContainer`（`extends ModContainer`），以及 `IModInfo` / `IModFileInfo` / `IModFile` 的最小实现（`IModFile.findResource` 走 jar 文件系统，所以 `getOwningFile().getFile().findResource("assets/...")` 可用）。
+4. 扫描 jar 内的类（`Class.forName(name, false, loader)`，不触发静态初始化）：
+   - `@Mod(modId)` 主类：按 FML 的规则注入构造参数（`IEventBus` → 该 mod 的总线、`ModContainer` → 它的容器、`Dist` → 当前发行版；无参也可以），构造期间持有 `ModLoadingContext.setActiveContainer(container)`；
+   - `@EventBusSubscriber` 类：按注解的 `bus` 注册到 mod 总线或 `NeoForge.EVENT_BUS`（按 `modid` 与 `value` 的 Dist 过滤）。
+5. 重放运行期还有意义的那部分生命周期（只投递到这个 mod 自己的总线，不影响其他 mod）：
+   - `FMLConstructModEvent`
+   - **`RegisterEvent`**：对 `BuiltInRegistries.REGISTRY` 里的每个注册表依次 post。外层包 `GameData.unfreezeData()` / `GameData.freezeData()`——和 startup 脚本的「临时接管注册表」同一套机制，所以 `DeferredRegister` 注册的物品 / 方块等会真正写入运行中的注册表并立即可用（同时执行 NeoForge bake 回调并重拍冻结快照）。
+   - `RegisterPayloadHandlersEvent`（网络 payload 注册）
+   - `ModifyDefaultComponentsEvent`
+   - `FMLCommonSetupEvent`（之后执行 `DeferredWorkQueue.runTasks()`；客户端还会再 post `FMLClientSetupEvent`）
+6. 通过反射把容器 / `IModInfo` / `IModFileInfo` 追加进 `ModList`：`ModList.get().isLoaded(id)`、`getModContainerById(id)`、`getMods()`、`size()` 都能看到它。
+
+### 禁用（卸载）时做了什么
+
+- 从 `NeoForge.EVENT_BUS` 注销该 mod 在加载过程中新增的全部监听键——包括构造器里 `NeoForge.EVENT_BUS.addListener(lambda)` 这种没有对象引用的 lambda（通过对比事件总线内部 `listeners` 表前后差异得到），以及它注册的 `@EventBusSubscriber` 类；它自己 mod 总线上的监听也逐个注销；
+- 从 `ModList` 的 `mods / sortedContainers / sortedList / modFiles / indexedMods` 中移除；
+- 关闭它的类加载器与 jar 文件系统，释放 jar 文件句柄；
+- **注册表里的对象与 id 不会移除**（NeoForge 没有运行期移除 id 的机制），继续可用到重启；日志会写明残留数量。
+
+再次加载同一个 jar（或另一个用同样 id 的 jar）时，`RegisterEvent` 会拿到一个「重复 id 容错」的注册表视图：id 已存在就**保留旧实例**、丢掉新建的对象（同时清掉新对象在未冻结注册表里留下的 intrusive holder，避免 `freeze()` 报 `Some intrusive holders were not registered`），并在结果里提示「N 个 id 已存在」。因此「禁用 → 再加载」不会冒一堆重复注册异常。
+
+### 支持 / 不支持
+
+| 能力 | 运行期加载时 |
+| --- | --- |
+| `@Mod` 构造器（`IEventBus` / `ModContainer` / `Dist` 参数，或无参） | 支持 |
+| `DeferredRegister` 注册物品、方块、方块物品等注册表对象（新 id） | **支持，立即可用**（解冻 → 注册 → 冻结） |
+| `@EventBusSubscriber`、`@SubscribeEvent`、`NeoForge.EVENT_BUS.addListener(...)` | 支持 |
+| `FMLConstructModEvent` / `FMLCommonSetupEvent` / `FMLClientSetupEvent` / `RegisterPayloadHandlersEvent` / `ModifyDefaultComponentsEvent` | 重放 |
+| Mixin、AccessTransformer、jar-in-jar（JarJar）、Kotlin 等非 `javafml` 语言加载器 | **拒绝加载**（FML 在类加载期织入，运行期无法补） |
+| 已存在的 id 换成新对象 | 不支持（保留旧实例），需重启 |
+| 数据包（recipes / loot table / tags）与资源包（assets：模型、贴图、语言文件） | **不会自动注入**；专用服务器逻辑功能不受影响，客户端模型 / 贴图需把 jar 作为资源包挂载或重启 |
+| 注册表同步给已在线的玩家 | 不支持（NeoForge 只在加入配置阶段同步）；专用服务器上命令与逻辑可用 |
+| `ModList.get().getModFileById(id)` | 返回 `null`（其 map 的值类型是具体类 `ModFileInfo`，放不进存根；`isLoaded` / `getModContainerById` 正常） |
+| 多人游戏客户端（连远程服务器） | 不可用（没有本地服务端）；单人 / 集成服务器可用，客户端图形环境未实测 |
+| 模组自身配置文件（`ModContainer.registerConfig`） | 可以调用，但 FML 的配置加载是启动期流程，运行期注册的配置不保证会加载 / 落盘 |
+
+### 配置
+
+| 配置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `runtime_mods_enabled` | `true` | 运行期 mod 加载器总开关（关闭后命令与目录监视都停用） |
+| `runtime_mods_dir_watch` | `true` | 服务器运行时监视 `kjsautoreload_mods/` 目录（放入即加载、删除即禁用） |
+
+---
+
 ## 与 KubeJS 自带文件监听的关系
 
 KubeJS 自己也有一个开发用文件监听（`local/kubejs/dev.json` 或 `config/dev.json` 中的 `reload_on_file_save: true`，**默认关闭**），它只对“上次加载时记录过的脚本文件”做修改时间轮询，不感知新建/删除文件或新子目录。
@@ -139,13 +215,26 @@ src/main/java/com/xuanfei/kjsautoreload/
 ├── ScriptWatcher.java      # 守护线程：递归 WatchService 监听 + ENTRY_CREATE/MODIFY/DELETE/OVERFLOW + 防抖；不可用时降级快照轮询
 ├── ReloadDispatcher.java   # 线程投递 + 三类脚本的重载动作（startup/server/client）+ 日志/聊天提示
 ├── RegistryReloader.java   # startup 重载后的注册表接管：重建 KubeJS builder 仓库、unfreeze → 注册新 id → freeze
-└── ClientHooks.java        # 仅客户端加载：Minecraft#execute、KubeJSClient.reloadClientScripts()、聊天提示
+├── ClientHooks.java        # 仅客户端加载：Minecraft#execute、KubeJSClient.reloadClientScripts()、聊天提示
+└── runtimemod/             # v1.2.0 运行期 mod 加载器
+    ├── RuntimeModLoader.java      # 加载 / 禁用主流程：构造、重放生命周期事件、事件总线监听追踪、注册表重放
+    ├── RuntimeModScanner.java     # 读取 neoforge.mods.toml、枚举类、检测 Mixin / AT / jar-in-jar / 语言加载器
+    ├── RuntimeModContainer.java   # extends ModContainer，持有该 mod 的总线
+    ├── RuntimeModInfo.java        # IModInfo 最小实现（版本用 DefaultArtifactVersion）
+    ├── RuntimeModFileInfo.java    # IModFileInfo 最小实现
+    ├── RuntimeModFile.java        # IModFile 最小实现（findResource 走 jar 文件系统）
+    ├── RuntimeModClassLoader.java # 每个运行期 mod 一个 URLClassLoader
+    ├── ModListInjector.java       # 反射增删 ModList 的私有字段
+    ├── RuntimeModCommands.java    # /kjsautoreload mods list|load|unload|status
+    ├── RuntimeModDirWatcher.java  # 轮询 kjsautoreload_mods/，把加载 / 禁用投递到服务端线程
+    └── RuntimeModFeature.java     # 服务器启停时启动 / 停止目录监视
 ```
 
 - 客户端在 `FMLLoadCompleteEvent` 时 KubeJS 的 startup / client 脚本已经加载完毕，专用服务器在 `ServerStartedEvent` 时服务端脚本管理器（`ServerScriptManager`）已经存在，因此从这两个时机开始监听，不会把启动过程中的文件事件当成“用户修改”。
 - 客户端环境下 startup 脚本的重载在客户端主线程执行（与 KubeJS 自带的 `ScriptManager.fullReload` 走 `KubeJSClient.runInMainThread` 一致）；重载后会像 `/kubejs reload startup-scripts` 一样向所有玩家发送 `ReloadStartupScriptsPayload`，让客户端刷新创造模式标签页等。
 - 服务端脚本重载直接调用 KubeJS 的方法：`((ReloadableServerResourcesKJS) server.getServerResources().managers()).kjs$getServerScriptManager().reload()`，不经过命令系统，不执行原版 `/reload`。
 - startup 脚本重载后的注册表接管见上节；只用 NeoForge 公开的 `GameData.unfreezeData()/freezeData()` 与 `WritableRegistry.register(...)`，唯一一处反射是读取 `BuilderBase.object` 字段（把旧实例写回新 builder），失败会自动忽略。
+- 运行期 mod 加载器用到的反射点：`EventBus.listeners` 字段（对比前后键，注销 lambda 监听）、`RegisterEvent` 的包私有构造器、`ModList` 的私有字段（`mods / sortedContainers / sortedList / modFiles / indexedMods`）、`MappedRegistry.unregisteredIntrusiveHolders`（丢弃重复对象时清掉它的 intrusive holder）；`ModList.fileById`（值类型是具体类 `ModFileInfo`）刻意不写入。
 - 没有 Mixin，不修改 KubeJS / NeoForge 任何文件。
 
 ---
@@ -156,7 +245,7 @@ src/main/java/com/xuanfei/kjsautoreload/
 
 ```bash
 ./gradlew build
-# 产物: build/libs/kjsautoreload-1.21.1-1.1.0.jar
+# 产物: build/libs/kjsautoreload-1.21.1-1.2.0.jar
 ```
 
 - Java 21，Gradle 8.14.6（wrapper 已附带）。
@@ -179,6 +268,24 @@ cp <你的 kubejs 2101.7.2+ jar> <rhino jar> run/mods/
 ## 实机验证记录
 
 环境：Minecraft 1.21.1 + NeoForge 21.1.265 + KubeJS 2101.7.2-build.381 + Rhino 2101.2.7-build.81，专用服务器（`gradlew runServer`）。
+
+### 1.2.0（运行期 mod 加载器）
+
+测试模组：`examples/runtime-mod-example/`（`runtimetest`：`@Mod("runtimetest")` 构造器 + `DeferredRegister` 物品 `runtimetest:ruby` / 方块 `runtimetest:ruby_block` + `@EventBusSubscriber` 静态监听 + `FMLCommonSetupEvent` + `RegisterPayloadHandlersEvent` 注册可选通道）。
+
+| 测试 | 结果 |
+| --- | --- |
+| 把 `runtimetest.jar` 放进 `run/kjsautoreload_mods/` | 约 1 秒内自动加载：`Runtime mod loaded: runtimetest (1.0.0) ..., 2 new registry object(s), 35 ms`；`RUNTIME_MOD_CONSTRUCTOR ... dist=DEDICATED_SERVER`、`RUNTIME_MOD_PAYLOAD_EVENT fired, channel runtimestest/1 registered`、`RUNTIME_MOD_COMMON_SETUP rubyItem=true rubyBlock=true` |
+| RCON 执行原版 `list` 命令 | 构造器 lambda 监听与 `@EventBusSubscriber` 静态监听都收到 `CommandEvent`：`RUNTIME_MOD_CMD_LISTENER command='list' rubyItem=true rubyBlock=true modListIsLoaded=true modContainer=true modFile=false`、`RUNTIME_MOD_SUBSCRIBER command='list'` |
+| `/kjsautoreload mods list`、`mods status` | 正确列出 `runtimetest 1.0.0 (runtimetest.jar, 2 个注册对象, 35 ms)`；status 显示目录 / 监视 / 数量 |
+| `/kjsautoreload mods unload runtimetest` | `Runtime mod unloaded (disabled): runtimetest, 2 listener key(s) unregistered, 2 registry object(s) stay until restart`；之后再执行 `list` 命令，日志不再出现该 mod 的监听输出；`mods list` 为空 |
+| 禁用后再次 `/kjsautoreload mods load kjsautoreload_mods/runtimetest.jar` | 成功：`2 duplicate id(s) kept the existing instance`，`0 new registry object(s)`，`GameData.freezeData()` 不再报错（首轮测试时重复对象残留 intrusive holder 会让 freeze 报 `Some intrusive holders were not registered`，已用「重复 id 容错注册表视图 + 清 holder」修掉），监听重新生效 |
+| 删除 `run/kjsautoreload_mods/runtimetest.jar` | 约 2 秒内自动禁用：`Runtime mod unloaded (disabled): runtimetest ...` |
+| 放入含 `mixintest.mixins.json` 的 jar | 拒绝：`Runtime mod not loaded (mixintest.jar): 不支持运行期加载: Mixin 配置: mixintest.mixins.json` |
+| 放入缺 `META-INF/neoforge.mods.toml` 的 jar | 拒绝：`无法读取 mod jar: 不是 NeoForge 1.21+ 模组: 缺少 META-INF/neoforge.mods.toml` |
+| 放入没有 `@Mod` 主类的 jar | 拒绝：`jar 中没有找到 @Mod("nomodclass") 主类` |
+| 放入声明必需前置 `absentmod` 的 jar | 拒绝：`缺少必需的前置 mod: absentmod` |
+| 全程日志 | 运行期 0 条 ERROR（仅保留启动阶段本来就会出现的 yggdrasil 公钥拉取失败等无关日志）；所有加载 / 禁用都在 Server thread 执行 |
 
 ### 1.1.0
 
@@ -220,7 +327,19 @@ kubejs-autoreload/
 │   ├── ScriptWatcher.java
 │   ├── ReloadDispatcher.java
 │   ├── RegistryReloader.java
-│   └── ClientHooks.java
+│   ├── ClientHooks.java
+│   └── runtimemod/                 # v1.2.0 运行期 mod 加载器
+│       ├── RuntimeModLoader.java
+│       ├── RuntimeModScanner.java
+│       ├── RuntimeModContainer.java
+│       ├── RuntimeModInfo.java
+│       ├── RuntimeModFileInfo.java
+│       ├── RuntimeModFile.java
+│       ├── RuntimeModClassLoader.java
+│       ├── ModListInjector.java
+│       ├── RuntimeModCommands.java
+│       ├── RuntimeModDirWatcher.java
+│       └── RuntimeModFeature.java
 ├── src/main/resources/
 │   ├── META-INF/neoforge.mods.toml
 │   └── pack.mcmeta
@@ -228,6 +347,11 @@ kubejs-autoreload/
 │   ├── startup_scripts/autoreload_demo_startup.js
 │   ├── server_scripts/autoreload_demo_server.js
 │   └── client_scripts/autoreload_demo_client.js
+├── examples/runtime-mod-example/   # v1.2.0 可运行期加载的示例 mod（runtimetest）
+│   ├── META-INF/neoforge.mods.toml
+│   ├── src/com/example/runtimetest/*.java
+│   ├── build.sh                    # 编译成 build/testmods/runtimetest.jar
+│   └── README.md
 ├── README.md
 ├── CHANGELOG.md
 └── LICENSE (MIT)
@@ -244,3 +368,5 @@ kubejs-autoreload/
 - 配置文件修改后需重启游戏生效（监听启动时读取一次）。
 - 如果保存的脚本有语法/运行错误，KubeJS 会照常在日志里报错，服务器不会崩溃，本模组会把旧的 builder 仓库挂回去；修好再次保存即可重新触发重载。
 - 极少数“先删后延迟重建”的保存方式如果两次事件间隔超过 `debounce_ms`，会触发两次重载（结果一致）。
+- 运行期 mod 加载器的边界见上文「运行期 mod 加载 / 禁用」一节：仅 `javafml` 简单 mod；Mixin / AT / jar-in-jar / 非 javafml 拒绝；「卸载」只是禁用，注册表对象与 id 保留到重启；数据包 / 资源包不会自动注入；`ModList.getModFileById` 对运行期 mod 返回 `null`。
+- Windows 上已加载的 jar 被类加载器占用，删除文件前请先 `/kjsautoreload mods unload <modid>`（Linux 可直接删除 jar 文件触发自动禁用）。

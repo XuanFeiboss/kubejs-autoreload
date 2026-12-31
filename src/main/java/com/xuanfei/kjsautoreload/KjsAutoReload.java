@@ -1,5 +1,7 @@
 package com.xuanfei.kjsautoreload;
 
+import com.xuanfei.kjsautoreload.runtimemod.RuntimeModCommands;
+import com.xuanfei.kjsautoreload.runtimemod.RuntimeModFeature;
 import dev.latvian.mods.kubejs.KubeJSPaths;
 import dev.latvian.mods.kubejs.script.ScriptType;
 import net.neoforged.bus.api.IEventBus;
@@ -9,7 +11,9 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent;
 import net.neoforged.fml.loading.FMLLoader;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -31,6 +35,11 @@ public class KjsAutoReload {
 
 	public KjsAutoReload(IEventBus modBus, ModContainer container) {
 		container.registerConfig(ModConfig.Type.COMMON, AutoReloadConfig.SPEC);
+
+		// Runtime mod loader: commands + server directory watcher (kjsautoreload_mods/).
+		NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class, RuntimeModCommands::register);
+		NeoForge.EVENT_BUS.addListener(ServerStartedEvent.class, event -> RuntimeModFeature.onServerStarted(event.getServer()));
+		NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, event -> RuntimeModFeature.onServerStopping());
 
 		if (FMLLoader.getDist().isClient()) {
 			// At this point KubeJS has finished loading startup and client scripts for the client.
